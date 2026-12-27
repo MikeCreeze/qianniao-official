@@ -226,6 +226,19 @@ const WORLD_TIME_DESC = {
   4: '晚上，群里最活跃的时间',
   5: '深夜，人少、容易 emo 或睡不着',
 };
+/* ---------- 时段主题轮询：虚拟时间每到这些时段，自动把主话题带到对应主题 ---------- */
+const WORLD_THEME_WINDOWS = [
+  { start: 0, end: 300, id: 'late_emo', name: '深夜 emo / 失眠', topic: 7, hint: '失眠、睡不着、熬夜、emo、想人、回忆', keywords: ['失眠', '睡不着', '熬夜', 'emo', '晚安', '凌晨', '做梦', '孤独', '回忆', '想她', '想他', '压抑', '玉玉', '难受', '通宵'] },
+  { start: 300, end: 510, id: 'sleep_in', name: '睡懒觉 / 赖床', topic: 0, hint: '睡懒觉、赖床、不想起、周末补觉', keywords: ['睡懒觉', '懒觉', '赖床', '不想起', '起不来', '补觉', '晚起', '起床', '睡到', '没睡醒', '再睡', '好困', '困死'] },
+  { start: 510, end: 660, id: 'go_work', name: '上工 / 早八', topic: 4, hint: '上班、上工、早八、通勤、打卡、不想上班', keywords: ['上工', '上班', '打工', '早八', '通勤', '地铁', '打卡', '迟到', '工位', '牛马', '不想上班', '下班', '加班', '工作', '开会', '老板'] },
+  { start: 660, end: 780, id: 'lunch', name: '中午吃啥', topic: 1, hint: '午饭吃什么、外卖、食堂、好饿', keywords: ['午饭', '中饭', '吃啥', '吃什么', '外卖', '食堂', '好饿', '饿了', '吃饭', '饭', '面条', '米粉', '炒饭', '盖饭', '汉堡', '炸鸡', '奶茶', '咖啡', '烧烤', '火锅'] },
+  { start: 780, end: 870, id: 'complain', name: '发牢骚 / 吐槽', topic: 7, hint: '吐槽、好累、加班、工资、领导、无语', keywords: ['发牢骚', '牢骚', '吐槽', '烦死', '好烦', '累了', '好累', '无语', '服了', '加班', '工资', '领导', '同事', '老板', '不想干', '什么破', '难受', '崩溃', '受够', '恶心'] },
+  { start: 870, end: 1080, id: 'afternoon', name: '下午摸鱼 / 犯困', topic: 0, hint: '犯困、摸鱼、打盹、下午茶、发呆', keywords: ['犯困', '好困', '困死', '瞌睡', '打盹', '摸鱼', '水群', '下午', '无聊', '发呆', '咖啡', '午睡', '不想动', '上课', '上班'] },
+  { start: 1080, end: 1230, id: 'match', name: '比赛 / 电竞', topic: 2, hint: '比赛、战队、选手、谁赢了、比分', keywords: ['比赛', '赛事', 'lol', '英雄联盟', '战队', '选手', '季后赛', '世界赛', '赢了', '输了', '比分', 'kpl', 'lpl', '看比赛', '电竞', '冠军', '决赛', '加时', 'nba', '足球', '世界杯', '湖人', '勇士'] },
+  { start: 1230, end: 1320, id: 'lottery', name: '彩票 / 刮奖', topic: 11, hint: '彩票、刮刮乐、开奖、中奖、运气', keywords: ['彩票', '刮刮乐', '双色球', '大乐透', '刮奖', '开奖', '中奖', '运气', '号码', '体彩', '福彩', '刮卡', '欧气', '中个奖'] },
+  { start: 1320, end: 1440, id: 'suppressed', name: '压抑了 / emo', topic: 7, hint: '压抑、emo、玉玉、难受、压力大', keywords: ['压抑', 'emo', '玉玉', '难受', '想哭', '崩溃', '抑郁', '破防', '压力', '好痛苦', '没意思', '撑不住', '焦虑', '孤独', '想死', '不想活'] },
+];
+
 const WORLD_STORE = 'niaowo_world_v1';
 const WORLD_TIME_RATE = 60; // 现实 1 分钟 = 虚拟 60 分钟（1 现实秒 = 1 虚拟分钟）
 const WORLD_TOPIC_DECAY = 0.86; // 每条消息话题权重衰减
@@ -346,6 +359,11 @@ function worldFormatAge(min) {
   const h = Math.floor(m / 60), mm = m % 60;
   return h + ' 小时' + (mm ? ' ' + mm + ' 分钟' : '');
 }
+function worldThemeAt(total) {
+  const m = worldMinuteOfDay(total);
+  for (const th of WORLD_THEME_WINDOWS) if (m >= th.start && m < th.end) return th;
+  return WORLD_THEME_WINDOWS[0];
+}
 
 /* ---------- 两个全局状态机 + 每个发言者的临时情绪 + 持久化 ---------- */
 const WORLD = {
@@ -353,20 +371,26 @@ const WORLD = {
   time: { total: 0, lastReal: 0 },
   topic: { main: null, mainSince: 0, sides: [], scores: {} },
   memberMoods: {}, // id -> { hw, yy, ry, lastAt }
+  lastThemeKey: null,
+  _inited: false,
   _saveAt: 0,
 
   nowTotal() { return WORLD.time.total; },
   tick() {
     const now = Date.now();
-    if (!WORLD.time.lastReal) { WORLD.time.lastReal = now; return; }
-    if (!document.hidden) {
-      let dt = now - WORLD.time.lastReal;
-      if (dt > 0) {
-        dt = Math.min(dt, 30000);
-        WORLD.time.total += (dt / 60000) * WORLD_TIME_RATE;
+    if (!WORLD.time.lastReal) {
+      WORLD.time.lastReal = now;
+    } else {
+      if (!document.hidden) {
+        let dt = now - WORLD.time.lastReal;
+        if (dt > 0) {
+          dt = Math.min(dt, 30000);
+          WORLD.time.total += (dt / 60000) * WORLD_TIME_RATE;
+        }
       }
+      WORLD.time.lastReal = now;
     }
-    WORLD.time.lastReal = now;
+    if (WORLD._inited) WORLD.syncTheme();
   },
   hm() { return worldFormatHM(WORLD.time.total); },
   hmAt(total) { return worldFormatHM(total); },
@@ -390,6 +414,7 @@ const WORLD = {
         time: { total: WORLD.time.total },
         topic: { main: WORLD.topic.main, mainSince: WORLD.topic.mainSince, sides: WORLD.topic.sides, scores: WORLD.topic.scores },
         memberMoods: mm,
+        lastThemeKey: WORLD.lastThemeKey,
       }));
     } catch (e) {}
   },
@@ -410,6 +435,7 @@ const WORLD = {
         WORLD.topic.sides = Array.isArray(s.topic.sides) ? s.topic.sides.filter(Number.isInteger) : [];
         WORLD.topic.scores = (s.topic.scores && typeof s.topic.scores === 'object') ? s.topic.scores : {};
       }
+      WORLD.lastThemeKey = typeof s.lastThemeKey === 'string' ? s.lastThemeKey : null;
       const now = Date.now();
       if (s.memberMoods && typeof s.memberMoods === 'object') {
         for (const [k, v] of Object.entries(s.memberMoods)) {
@@ -452,6 +478,24 @@ const WORLD = {
     });
     window.addEventListener('pagehide', () => WORLD.save());
     setInterval(() => { if (!document.hidden) { WORLD.tick(); WORLD.saveThrottled(); } }, 1000);
+    WORLD._inited = true;
+    WORLD.syncTheme();
+  },
+
+  themeAt(total) { return worldThemeAt(total); },
+  currentTheme() { return worldThemeAt(WORLD.time.total); },
+  syncTheme(force) {
+    const th = WORLD.currentTheme();
+    if (!th) return;
+    const day = Math.floor(WORLD.time.total / 1440);
+    const key = th.id + ':' + day + ':' + th.start;
+    if (!force && WORLD.lastThemeKey === key) return;
+    WORLD.lastThemeKey = key;
+    WORLD.topic.main = th.topic;
+    WORLD.topic.mainSince = WORLD.time.total;
+    WORLD.topic.scores = { [th.topic]: 1.6 };
+    WORLD.topic.sides = [];
+    if (WORLD._inited) WORLD.save();
   },
 
   setMain(id) {
@@ -549,34 +593,44 @@ const WORLD = {
     WORLD.save();
   },
 
-  // 给本地选句用的权重：贴合当前主/副话题、当前时段、发言者自己的临时情绪
-  tagBias(tg, memberId) {
-    if (!tg) return 1;
+  // 给本地选句用的权重：贴合当前主/副话题、当前时段主题、发言者自己的临时情绪
+  tagBias(tg, memberId, text) {
     let w = 1;
     const main = WORLD.topic.main;
-    if (main != null && tg.topic != null && !WORLD_IGNORED_TOPICS.has(tg.topic)) {
-      const age = WORLD.ageMin();
-      const stale = age > 240;
-      if (tg.topic === main) w *= stale ? 1.14 : 1.32;
-      else if (WORLD.topic.sides.indexOf(tg.topic) >= 0) w *= 1.12;
-      else w *= stale ? 0.97 : 0.82;
+    if (tg) {
+      if (main != null && tg.topic != null && !WORLD_IGNORED_TOPICS.has(tg.topic)) {
+        const age = WORLD.ageMin();
+        const stale = age > 240;
+        if (tg.topic === main) w *= stale ? 1.14 : 1.32;
+        else if (WORLD.topic.sides.indexOf(tg.topic) >= 0) w *= 1.12;
+        else w *= stale ? 0.97 : 0.82;
+      }
+      if (tg.time) w *= tg.time === WORLD.phaseId() ? 1.10 : 0.90;
+      const mm = memberId != null ? WORLD.memberMoodNow(memberId) : null;
+      if (mm) {
+        const dh = Math.abs((tg.hw || 0) - (mm.hw / 100) * 3);
+        const dy = Math.abs((tg.yy || 0) - (mm.yy / 100) * 3);
+        const dr = Math.abs((tg.ry || 0) - (mm.ry / 100) * 3);
+        w *= Math.max(0.68, 1.14 - (dh + dy + dr) * 0.08);
+      }
     }
-    if (tg.time) w *= tg.time === WORLD.phaseId() ? 1.10 : 0.90;
-    const mm = memberId != null ? WORLD.memberMoodNow(memberId) : null;
-    if (mm) {
-      const dh = Math.abs((tg.hw || 0) - (mm.hw / 100) * 3);
-      const dy = Math.abs((tg.yy || 0) - (mm.yy / 100) * 3);
-      const dr = Math.abs((tg.ry || 0) - (mm.ry / 100) * 3);
-      w *= Math.max(0.68, 1.14 - (dh + dy + dr) * 0.08);
+    // 时段主题：命中当前时段主题话题/关键词的语料权重更高，让自动轮询真正带动聊天
+    const th = WORLD.currentTheme();
+    if (th) {
+      if (tg && tg.topic === th.topic) w *= 1.18;
+      if (text) {
+        const low = String(text).toLowerCase();
+        if (th.keywords.some((k) => low.indexOf(k) >= 0)) w *= 1.45;
+      }
     }
-    return Math.max(0.5, Math.min(1.7, w));
+    return Math.max(0.45, Math.min(2.3, w));
   },
   pickTextByState(pool, memberId) {
     if (!pool || !pool.length) return '';
     const weights = [];
     let total = 0;
     for (const s of pool) {
-      const w = Math.pow(Math.max(0.3, WORLD.tagBias(worldTagOfText(s), memberId)), 1.35);
+      const w = Math.pow(Math.max(0.3, WORLD.tagBias(worldTagOfText(s), memberId, s)), 1.35);
       weights.push(w); total += w;
     }
     if (total <= 0) return pool[Math.floor(Math.random() * pool.length)];
@@ -595,14 +649,17 @@ const WORLD = {
     const deepNight = WORLD.phaseId() === 5;
     const staleHint = age > 240 ? '这个话题已经聊了一段时间，可以自然慢慢转向副话题或新话题' : '优先接住主话题，不要无故突然换话题';
     const mm = memberId != null ? WORLD.memberMoodNow(memberId) : null;
+    const th = WORLD.currentTheme();
+    const themeLine = th ? '- 当前时段主题：' + th.name + '（自然聊到：' + th.hint + '）\n' : '';
     const emoLine = mm
       ? '- 你此刻的临时情绪：红温 ' + Math.round(mm.hw) + '/100，玉玉 ' + Math.round(mm.yy) + '/100，如意 ' + Math.round(mm.ry) + '/100（' + WORLD.emotionText(mm) + '）。\n'
       : '- 你此刻的临时情绪：比较平稳。\n';
     return '\n\n【群世界状态（只用于让回复更自然，不要直接复述或提到“状态/话题/氛围”）】\n' +
       '- 虚拟时间：' + WORLD.phaseName() + ' ' + WORLD.hm() + '（' + (WORLD_TIME_DESC[WORLD.phaseId()] || '') + '）\n' +
+      themeLine +
       '- 主话题：' + WORLD.mainName() + '（已经聊了 ' + worldFormatAge(age) + '）；副话题：' + (sides.length ? sides.join('、') : '无') + '\n' +
       emoLine +
-      '- 回复要求：保持你原本的说话风格；' + staleHint + '；语气贴合你自己的临时情绪、当前时段和氛围。' + (deepNight ? '夜深了，句子可以更短、更困、更 emo。' : '');
+      '- 回复要求：保持你原本的说话风格；' + staleHint + '；自然贴合当前时段主题；语气贴合你自己的临时情绪、当前时段和正在聊的内容。' + (deepNight ? '夜深了，句子可以更短、更困、更 emo。' : '');
   },
 };
 WORLD.init();
@@ -837,7 +894,7 @@ function bestPairFor(m, target, strict) {
       if (p.x.length > 60) sc -= 1.2;
       if (VAGUE_RE.test(p.x)) sc -= 1.6;
       if (PROFANE_RE.test(p.x)) sc -= 2.4;
-      sc *= WORLD.tagBias(worldTagOfText(p.x), m.id);
+      sc *= WORLD.tagBias(worldTagOfText(p.x), m.id, p.x);
       cands.push({ p, sc: sc + rand(0, 1.2) });
     }
   }
@@ -856,7 +913,7 @@ function bestPairFor(m, target, strict) {
       if (p.x.length > 60) sc -= 1.2;
       if (VAGUE_RE.test(p.x)) sc -= 1.6;
       if (PROFANE_RE.test(p.x)) sc -= 2.4;
-      sc *= WORLD.tagBias(worldTagOfText(p.x), m.id);
+      sc *= WORLD.tagBias(worldTagOfText(p.x), m.id, p.x);
       cands.push({ p, sc: sc + rand(0, 1.2) });
     }
   }
@@ -1391,6 +1448,7 @@ document.getElementById('clearBtn').addEventListener('click', () => {
   ctx.length = 0;
   addSys('聊天已清空 · 群友们又开始水群了');
   seedHistory(4);
+  WORLD.syncTheme(true);
 });
 
 // 移动端侧栏
@@ -1434,6 +1492,7 @@ function boot() {
   addSys('你（' + displayName(SELF) + '）进入了 千鸟official');
   if (SELF.id >= 0) addSys('你正以群友「' + displayName(SELF) + '」的身份聊天 · TA 不会再自动发言');
   seedHistory(9);
+  WORLD.syncTheme(true); // 开场后对齐当前时段主题
   addSys('—— 群友们已经聊起来了，随时插话或 @ 他们 ——');
   clearTimeout(bootTimer);
   bootTimer = setTimeout(() => { if (ambientOn) ambientTick(); scheduleAmbient(); }, 1400);
