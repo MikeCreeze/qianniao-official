@@ -768,7 +768,7 @@ function userSend(raw) {
 const AI_ON_KEY = 'niaowo_ai_on_v2';
 const AI_USE_KEY = 'niaowo_ai_use_v1';
 const AI_ENDPOINT = 'https://qianniao-ai.netlify.app/api/chat';
-const AI_DEFAULT = { model: 'deepseek-chat', on: true, atMention: true, onMiss: true, perMin: 6, perDay: 300 };
+const AI_DEFAULT = { model: 'deepseek-chat', on: true, atMention: true, onMiss: true, perMin: 6, perDay: 1500 };
 function aiLoadCfg() {
   const cfg = Object.assign({}, AI_DEFAULT);
   try {
@@ -806,7 +806,7 @@ function aiMarkCall() { aiRollDay(); aiStamps.push(Date.now()); aiUse.count++; a
 
 /* 群友自动聊天的 AI 额度：低频、带随机间隔，避免刷屏也避免烧额度 */
 const AMBIENT_AI_USE_KEY = 'niaowo_ai_ambient_v1';
-const AMBIENT_AI_DAILY = 120;          // 每个浏览器每天最多用 AI 生成多少条群友消息
+const AMBIENT_AI_DAILY = 800;          // 每个浏览器每天最多用 AI 生成多少条群友消息
 const AMBIENT_AI_CHANCE = 0.35;        // 每次合适的群友接话，只有一部分交给 AI
 const AMBIENT_AI_GAP_MIN = 18000;
 const AMBIENT_AI_GAP_MAX = 40000;
