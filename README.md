@@ -2,6 +2,8 @@
 
 复刻 QQ 群「千鸟official」氛围的单页聊天模拟器。纯静态站点，无需后端：打开网页、设置昵称即可进群，群友会用真实群聊语料接话，也可以直接 `@` 指定群友。
 
+在线访问：<https://mikecreeze.github.io/qianniao-official/>
+
 - 50 位群友、14,133 条语料、11,000 组真实回复对
 - 本地语料优先，断网也能玩
 - 可选接入 DeepSeek：在「AI 混合」面板填入自己的 API Key 即可开启（Key 只保存在当前浏览器 `localStorage`，不会上传到本仓库）
